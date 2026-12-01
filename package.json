@@ -1,0 +1,19 @@
+{
+  "name": "wow-forever-tracker",
+  "version": "1.0.0",
+  "description": "Level and profession progress for the Alnoor kebabish guild on WoW Forever (Blizzard API)",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "demo": "node --env-file-if-exists=.env src/server.js --demo",
+    "update": "node --env-file-if-exists=.env src/update-once.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "express": "^4.21.2"
+  }
+}

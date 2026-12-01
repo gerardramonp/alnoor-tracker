@@ -1,0 +1,27 @@
+# Calls the deployed /api/update endpoint every hour.
+# Repository settings → Secrets and variables → Actions:
+#   secret   CRON_SECRET  (same value as in Vercel)
+#   variable SITE_URL     (e.g. https://your-project.vercel.app, no trailing slash)
+name: Hourly guild update
+
+on:
+  schedule:
+    - cron: '17 * * * *'   # every hour at :17 (GitHub may delay scheduled runs a few minutes)
+  workflow_dispatch: {}     # "Run workflow" button for manual runs
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger update
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "SITE_URL variable or CRON_SECRET secret is not set"; exit 1
+          fi
+          curl --fail-with-body -sS --max-time 120 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$SITE_URL/api/update"
