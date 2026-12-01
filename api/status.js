@@ -5,7 +5,7 @@ export default async function handler(_req, res) {
   try {
     const [lastUpdate, lastError] = await Promise.all([getMeta('last_update'), getMeta('last_error')]);
     const demo = process.env.DEMO === '1';
-    res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
+    res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({
       guild: config.guildName,
       realm: config.realm,

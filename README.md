@@ -22,7 +22,7 @@ Browser ──> static page (public/) ──> /api/summary, /api/history ──�
 - **`/api/update`** fetches the guild roster, then each member's profile, professions and achievement statistics (for the death count), and writes
   everything to the database in one batch. It is protected by `CRON_SECRET`.
 - **`/api/status`, `/api/summary`, `/api/history`** only read from the database, so visitors never
-  trigger Blizzard calls. Responses are cached at Vercel's edge for 60 s.
+  trigger Blizzard calls. Responses are not cached, so an update shows up immediately.
 - A history row is only stored when a level or profession skill changes, so the database stays small.
 - The Blizzard Client Secret only exists on the server.
 
