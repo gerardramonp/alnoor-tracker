@@ -22,6 +22,14 @@ jobs:
           if [ -z "$SITE_URL" ] || [ -z "$CRON_SECRET" ]; then
             echo "SITE_URL variable or CRON_SECRET secret is not set"; exit 1
           fi
-          curl --fail-with-body -sS --max-time 120 \
+          # Normalise SITE_URL: force https and drop trailing slashes. Otherwise Vercel answers with a
+          # 308 redirect, which curl treats as success without ever running the update.
+          host=$(printf '%s' "$SITE_URL" | sed -E 's#^https?://##; s#/+$##')
+          base="https://$host"
+          echo "Calling $base/api/update"
+          code=$(curl -sS --max-time 120 -o body.json -w '%{http_code}' \
             -H "Authorization: Bearer $CRON_SECRET" \
-            "$SITE_URL/api/update"
+            "$base/api/update")
+          echo "HTTP $code"; cat body.json; echo
+          if [ "$code" != "200" ]; then echo "::error::Update failed with HTTP $code"; exit 1; fi
+          if grep -q '"skipped":true' body.json; then echo "::error::Update skipped (another run in progress)"; exit 1; fi
