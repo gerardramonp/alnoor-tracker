@@ -84,3 +84,29 @@ export function parseProfessions(data) {
   }
   return out;
 }
+
+export const getAchievementStatistics = (slug) => api(`${charPath(slug)}/achievements/statistics`);
+
+// "Total deaths" statistic id (stable across locales). Fallback: match by name inside the "Deaths" category.
+const TOTAL_DEATHS_ID = 60;
+
+/**
+ * Extracts the lifetime death count from the /achievements/statistics response.
+ * Returns null when the statistic is not present (no data yet, or the endpoint shape differs).
+ */
+export function parseDeaths(data) {
+  if (!data) return null;
+  const all = [];
+  const walk = (cats, inDeaths) => {
+    for (const cat of cats || []) {
+      const deathsCat = inDeaths || /death/i.test(cat.name || '');
+      for (const s of cat.statistics || []) all.push({ ...s, deathsCat });
+      walk(cat.sub_categories, deathsCat);
+    }
+  };
+  walk(data.categories, false);
+  const stat = all.find((s) => s.id === TOTAL_DEATHS_ID)
+    || all.find((s) => s.deathsCat && /^total deaths$/i.test(s.name || ''));
+  const q = stat?.quantity;
+  return Number.isFinite(q) ? Math.round(q) : null;
+}

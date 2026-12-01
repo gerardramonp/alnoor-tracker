@@ -50,6 +50,7 @@ async function reloadSummary() {
   state.chars = await getJSON(`/api/summary?days=${state.days}`);
   renderKpis();
   renderRows();
+  renderDeaths();
 }
 
 // ---------- Render ----------
@@ -60,6 +61,7 @@ function render() {
   renderClassFilter();
   renderRows();
   renderChart();
+  renderDeaths();
   renderProfessions();
 }
 
@@ -97,13 +99,18 @@ function renderKpis() {
   const totalGained = cs.reduce((a, c) => a + Math.max(0, c.gained), 0);
   const top = [...cs].sort((a, b) => b.gained - a.gained)[0];
   const maxed = cs.filter((c) => c.level >= state.status.maxLevel).length;
+  const deathsGained = cs.reduce((a, c) => a + Math.max(0, c.deathsGained || 0), 0);
+  const clumsiest = [...cs].sort((a, b) => (b.deathsGained || 0) - (a.deathsGained || 0))[0];
+  const hasDeaths = cs.some((c) => c.deaths != null);
   $('kpis').innerHTML = [
     kpi('Members', cs.length, `${maxed} at level ${state.status.maxLevel}`),
     kpi('Average level', avg, cs.length ? `Highest: ${Math.max(...cs.map((c) => c.level))}` : ''),
     kpi(`Levels gained (${label})`, totalGained, 'Across the whole guild'),
     kpi(`Top climber (${label})`, top && top.gained > 0 ? `<span style="color:${colorOf(top)}">${esc(top.name)}</span>` : '—',
       top && top.gained > 0 ? `+${top.gained} levels` : 'No changes yet'),
-  ].join('');
+    hasDeaths && kpi(`Deaths (${label})`, deathsGained,
+      clumsiest && clumsiest.deathsGained > 0 ? `Most: ${clumsiest.name} (${clumsiest.deathsGained})` : 'Everyone survived'),
+  ].filter(Boolean).join('');
 }
 
 const kpi = (label, value, sub) =>
@@ -236,6 +243,25 @@ function renderChart() {
       },
     },
   });
+}
+
+function renderDeaths() {
+  const label = { 1: '24 h', 7: '7 days', 30: '30 days' }[state.days];
+  $('deathsHint').textContent = `Lifetime deaths · +N in the last ${label}`;
+  const list = state.chars.filter((c) => c.deaths != null)
+    .sort((a, b) => b.deaths - a.deaths || b.deathsGained - a.deathsGained || a.name.localeCompare(b.name));
+  if (!list.length) {
+    $('deaths').innerHTML = '<p class="empty">No death statistics yet. They appear after the next update.</p>';
+    return;
+  }
+  const max = list[0].deaths || 1;
+  $('deaths').innerHTML = `<div class="death-list">${list.map((c, i) => `<div class="death-row">
+      <span class="death-rank">${i < 3 ? ['💀', '☠️', '⚰️'][i] : i + 1}</span>
+      <span class="death-name" style="color:${colorOf(c)}" title="${esc(c.name)}">${esc(c.name)}</span>
+      <div class="bar death-bar"><span style="width:${(c.deaths / max) * 100}%"></span></div>
+      <span class="num"><b>${c.deaths}</b></span>
+      <span class="gain ${c.deathsGained > 0 ? 'bad' : 'zero'}">${c.deathsGained > 0 ? `+${c.deathsGained}` : '—'}</span>
+    </div>`).join('')}</div>`;
 }
 
 function renderProfessions() {

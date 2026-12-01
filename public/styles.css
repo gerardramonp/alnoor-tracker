@@ -99,6 +99,19 @@ table.roster { width: 100%; border-collapse: collapse; min-width: 760px; }
 .prof-row .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .prof-row .num b { color: var(--text); }
 
+.death-list { columns: 340px 2; column-gap: 24px; }
+.death-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 90px 44px 40px; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; padding: 6px 0; border-bottom: 1px solid var(--border); break-inside: avoid; }
+.death-rank { color: var(--muted); font-variant-numeric: tabular-nums; text-align: center; }
+.death-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.death-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+.death-row .gain { text-align: right; font-size: 13px; }
+.death-bar > span { background: linear-gradient(90deg, #5a2020, #e57373); }
+.gain.bad { color: #e57373; }
+
+@media (max-width: 400px) {
+  .death-row { grid-template-columns: 28px minmax(0, 1fr) 60px 40px 36px; }
+}
+
 .foot { color: var(--muted); font-size: 12px; padding-top: 24px; padding-bottom: 32px; }
 .empty { text-align: center; color: var(--muted); padding: 32px; }
 

@@ -1,5 +1,5 @@
 // Fictional data to preview the site without credentials: npm run demo
-import { getMeta, setMetaStmt, writeBatch, characterStatements, professionStatements } from './db.js';
+import { getMeta, setMetaStmt, writeBatch, characterStatements, professionStatements, deathStatements } from './db.js';
 
 const SECONDARY = ['Cooking', 'First Aid', 'Fishing'];
 
@@ -19,12 +19,13 @@ export async function seedDemo() {
   const DAY = 86_400_000;
   const now = Date.now();
   const days = 21;
-  const last = { levels: new Map(), profs: new Map() };
+  const last = { levels: new Map(), profs: new Map(), deaths: new Map() };
   const statements = [];
 
   DEMO.forEach((c, i) => {
     const id = 900000 + i;
     let lvl = c.start;
+    let deaths = Math.round(c.start * (0.8 + (i % 4) * 0.6));
     for (let d = days; d >= 0; d--) {
       const ts = now - d * DAY - (i * 37 % 11) * 3_600_000;
       const t = days - d;
@@ -40,6 +41,8 @@ export async function seedDemo() {
         return { name, skill, max, primary: !SECONDARY.includes(name) };
       });
       statements.push(...professionStatements(id, profs, ts, last));
+      deaths += Math.floor(Math.abs(Math.sin(t * 2.3 + i * 1.3)) * (1 + (i % 4)));
+      statements.push(...deathStatements(id, deaths, ts, last));
     }
   });
   statements.push(setMetaStmt('demo_seeded', 1), setMetaStmt('last_update', now));

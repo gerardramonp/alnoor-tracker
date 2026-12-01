@@ -6,6 +6,7 @@ A website that shows, for every member of the **Alnoor kebabish** guild on WoW F
 - Level progression chart
 - Each character's professions with their skill level (and points gained in the period)
 - A "who can craft what?" view grouped by profession
+- A "Wall of shame" deaths leaderboard (lifetime deaths + deaths in the period)
 
 Members are discovered automatically from the **guild roster** in the Blizzard API, so nobody has to be
 added by hand.
@@ -18,7 +19,7 @@ GitHub Actions (hourly) ──> /api/update ──> Blizzard API ──> Turso (
 Browser ──> static page (public/) ──> /api/summary, /api/history ──┘ (reads only)
 ```
 
-- **`/api/update`** fetches the guild roster, then each member's profile and professions, and writes
+- **`/api/update`** fetches the guild roster, then each member's profile, professions and achievement statistics (for the death count), and writes
   everything to the database in one batch. It is protected by `CRON_SECRET`.
 - **`/api/status`, `/api/summary`, `/api/history`** only read from the database, so visitors never
   trigger Blizzard calls. Responses are cached at Vercel's edge for 60 s.

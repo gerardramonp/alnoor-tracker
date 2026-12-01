@@ -1,7 +1,9 @@
 import { config, slugify } from './config.js';
-import { getGuildRoster, getCharacter, getProfessions, parseProfessions } from './blizzard.js';
 import {
-  loadLastState, characterStatements, professionStatements, leftGuildStatement,
+  getGuildRoster, getCharacter, getProfessions, parseProfessions, getAchievementStatistics, parseDeaths,
+} from './blizzard.js';
+import {
+  loadLastState, characterStatements, professionStatements, deathStatements, leftGuildStatement,
   pruneStatements, setMetaStmt, writeBatch,
 } from './db.js';
 
@@ -62,7 +64,12 @@ export async function runUpdate() {
     const [last, fetched] = await Promise.all([
       loadLastState(),
       mapLimit(targets, 5, async (t) => {
-        const [profile, profData] = await Promise.all([getCharacter(t.slug), getProfessions(t.slug)]);
+        const [profile, profData, statsData] = await Promise.all([
+          getCharacter(t.slug),
+          getProfessions(t.slug),
+          // Statistics are optional: a failure here must not drop the whole character.
+          getAchievementStatistics(t.slug).catch(() => null),
+        ]);
         // No profile (private / not indexed yet): fall back to the guild roster data.
         const id = profile?.id ?? t.id;
         const level = profile?.level ?? t.level;
@@ -85,6 +92,7 @@ export async function runUpdate() {
             inGuild: true,
           },
           professions: profData ? parseProfessions(profData) : null,
+          deaths: parseDeaths(statsData),
         };
       }),
     ]);
@@ -98,6 +106,7 @@ export async function runUpdate() {
       seen.push(r.character.id);
       statements.push(...characterStatements(r.character, now, last));
       if (r.professions) statements.push(...professionStatements(r.character.id, r.professions, now, last));
+      if (r.deaths != null) statements.push(...deathStatements(r.character.id, r.deaths, now, last));
     }
     if (seen.length) statements.push(leftGuildStatement(seen));
     statements.push(...pruneStatements(config.retentionDays));

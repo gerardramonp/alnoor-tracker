@@ -44,6 +44,13 @@ const SCHEMA = [
     skill         INTEGER NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS idx_prof_snap ON profession_snapshots(character_id, name, ts)',
+  // One row each time a character's lifetime death count changes (from /achievements/statistics)
+  `CREATE TABLE IF NOT EXISTS death_snapshots (
+    character_id  INTEGER NOT NULL,
+    ts            INTEGER NOT NULL,
+    deaths        INTEGER NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_death_snap ON death_snapshots(character_id, ts)',
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
 ];
 
@@ -96,15 +103,18 @@ export async function getMeta(key) {
 
 /** Latest level snapshot and latest skill per profession, used to only store changes. */
 export async function loadLastState() {
-  const [levels, profs] = await Promise.all([
+  const [levels, profs, deaths] = await Promise.all([
     query(`SELECT character_id, level, experience FROM level_snapshots s
            WHERE ts = (SELECT MAX(ts) FROM level_snapshots WHERE character_id = s.character_id)`),
     query(`SELECT character_id, name, skill FROM profession_snapshots s
            WHERE ts = (SELECT MAX(ts) FROM profession_snapshots WHERE character_id = s.character_id AND name = s.name)`),
+    query(`SELECT character_id, deaths FROM death_snapshots s
+           WHERE ts = (SELECT MAX(ts) FROM death_snapshots WHERE character_id = s.character_id)`),
   ]);
   return {
     levels: new Map(levels.map((r) => [Number(r.character_id), { level: r.level, experience: r.experience }])),
     profs: new Map(profs.map((r) => [`${r.character_id}|${r.name}`, r.skill])),
+    deaths: new Map(deaths.map((r) => [Number(r.character_id), r.deaths])),
   };
 }
 
@@ -150,6 +160,13 @@ export function professionStatements(characterId, profs, now, last) {
   return out;
 }
 
+/** Statement to snapshot a character's lifetime death count if it changed. Updates `last` in place. */
+export function deathStatements(characterId, deaths, now, last) {
+  if (last.deaths.get(characterId) === deaths) return [];
+  last.deaths.set(characterId, deaths);
+  return [stmt('INSERT INTO death_snapshots (character_id, ts, deaths) VALUES (?, ?, ?)', characterId, now, deaths)];
+}
+
 /** Marks everyone not in `ids` as no longer in the guild (their history is kept). */
 export function leftGuildStatement(ids) {
   return stmt(`UPDATE characters SET in_guild = 0 WHERE id NOT IN (${ids.map(() => '?').join(',')})`, ...ids);
@@ -164,6 +181,8 @@ export function pruneStatements(retentionDays) {
     stmt(`DELETE FROM profession_snapshots WHERE ts < ? AND ts < (
       SELECT MAX(ts) FROM profession_snapshots s2
       WHERE s2.character_id = profession_snapshots.character_id AND s2.name = profession_snapshots.name)`, cutoff),
+    stmt(`DELETE FROM death_snapshots WHERE ts < ? AND ts < (
+      SELECT MAX(ts) FROM death_snapshots s2 WHERE s2.character_id = death_snapshots.character_id)`, cutoff),
   ];
 }
 
@@ -177,10 +196,15 @@ export async function getSummary(days) {
         COALESCE(
           (SELECT level FROM level_snapshots s WHERE s.character_id = c.id AND s.ts <= ? ORDER BY ts DESC LIMIT 1),
           (SELECT level FROM level_snapshots s WHERE s.character_id = c.id ORDER BY ts ASC LIMIT 1)
-        ) AS level_before
+        ) AS level_before,
+        (SELECT deaths FROM death_snapshots s WHERE s.character_id = c.id ORDER BY ts DESC LIMIT 1) AS deaths,
+        COALESCE(
+          (SELECT deaths FROM death_snapshots s WHERE s.character_id = c.id AND s.ts <= ? ORDER BY ts DESC LIMIT 1),
+          (SELECT deaths FROM death_snapshots s WHERE s.character_id = c.id ORDER BY ts ASC LIMIT 1)
+        ) AS deaths_before
       FROM characters c
       WHERE c.in_guild = 1
-      ORDER BY c.level DESC, c.name ASC`, since),
+      ORDER BY c.level DESC, c.name ASC`, since, since),
     query(`
       SELECT p.*,
         COALESCE(
@@ -213,6 +237,8 @@ export async function getSummary(days) {
     guildRank: c.guild_rank,
     level: c.level,
     gained: c.level - (c.level_before ?? c.level),
+    deaths: c.deaths ?? null,
+    deathsGained: c.deaths == null ? 0 : c.deaths - (c.deaths_before ?? c.deaths),
     lastLogin: c.last_login,
     updatedAt: c.updated_at,
     professions: byChar.get(Number(c.id)) || [],
