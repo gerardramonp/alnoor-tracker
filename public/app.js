@@ -191,7 +191,8 @@ function renderChart() {
     return {
       label: c.name,
       data,
-      stepped: true,
+      cubicInterpolationMode: 'monotone',
+      tension: 0.35,
       borderColor: colorOf(c),
       backgroundColor: colorOf(c),
       borderWidth: 2,

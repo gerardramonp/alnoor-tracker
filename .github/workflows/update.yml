@@ -1,4 +1,13 @@
 # Calls the deployed /api/update endpoint every hour.
+#
+# GitHub's schedule trigger is best-effort. On this public repo it was
+# firing about twice a day and dropping the other hours, so pressing
+# "Run workflow" looked like the only way to update. Each run therefore
+# updates immediately, waits an hour, and starts the next run with
+# workflow_dispatch, which GitHub does not drop. The cron below is only
+# a backstop: if the chain ever stops, the next schedule event that
+# gets through starts it again.
+#
 # Repository settings → Secrets and variables → Actions:
 #   secret   CRON_SECRET  (same value as in Vercel)
 #   variable SITE_URL     (e.g. https://your-project.vercel.app, no trailing slash)
@@ -6,30 +15,94 @@ name: Hourly guild update
 
 on:
   schedule:
-    - cron: '23 * * * *'   # every hour at :23 (GitHub may delay scheduled runs a few minutes)
-  workflow_dispatch: {}     # "Run workflow" button for manual runs
+    - cron: '23 * * * *'   # backstop only; see the comment above
+  workflow_dispatch: {}     # "Run workflow" button, and how each run starts the next one
+
+permissions:
+  actions: write   # required so this run can start the next one
+  contents: read
+
+# One chain at a time. A run started while this one is waiting stays queued
+# and takes over when the wait ends, instead of starting a second loop.
+concurrency:
+  group: hourly-guild-update
+  cancel-in-progress: false
 
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 90
     steps:
       - name: Trigger update
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SITE_URL: ${{ vars.SITE_URL }}
         run: |
+          set -eu
           if [ -z "$SITE_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "SITE_URL variable or CRON_SECRET secret is not set"; exit 1
+            echo "SITE_URL variable or CRON_SECRET secret is not set"
+            echo "stop" > "$RUNNER_TEMP/chain"
+            exit 1
           fi
+          echo "continue" > "$RUNNER_TEMP/chain"
+
           # Normalise SITE_URL: force https and drop trailing slashes. Otherwise Vercel answers with a
           # 308 redirect, which curl treats as success without ever running the update.
           host=$(printf '%s' "$SITE_URL" | sed -E 's#^https?://##; s#/+$##')
           base="https://$host"
           echo "Calling $base/api/update"
-          code=$(curl -sS --max-time 120 -o body.json -w '%{http_code}' \
+          failed=0
+          if ! code=$(curl -sS --max-time 120 -o body.json -w '%{http_code}' \
             -H "Authorization: Bearer $CRON_SECRET" \
-            "$base/api/update")
-          echo "HTTP $code"; cat body.json; echo
-          if [ "$code" != "200" ]; then echo "::error::Update failed with HTTP $code"; exit 1; fi
-          if grep -q '"skipped":true' body.json; then echo "::error::Update skipped (another run in progress)"; exit 1; fi
+            "$base/api/update"); then
+            echo "::error::Could not reach $base/api/update"
+            failed=1
+            code=""
+          fi
+          echo "HTTP ${code:-curl failed}"
+          if [ -f body.json ]; then cat body.json; echo; fi
+          if [ "$code" != "200" ]; then
+            echo "::error::Update failed with HTTP ${code:-n/a}"
+            failed=1
+          elif grep -q '"skipped":true' body.json; then
+            echo "::warning::Update skipped (another run in progress)"
+          fi
+          exit "$failed"
+
+      - name: Queue the next hourly run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if [ ! -f "$RUNNER_TEMP/chain" ] || [ "$(cat "$RUNNER_TEMP/chain")" = "stop" ]; then
+            echo "Not scheduling another run until SITE_URL and CRON_SECRET are set"
+            exit 0
+          fi
+
+          # Stay a little under an hour so runner startup still lands near the hour.
+          echo "Next update in about 59 minutes"
+          for minute in 10 20 30 40 50; do
+            sleep 600
+            echo "Waited ${minute} minutes"
+          done
+          sleep 540
+          echo "Waited 59 minutes"
+
+          echo "Recent runs:"
+          gh run list --workflow update.yml --limit 10 \
+            --json databaseId,status,event,createdAt \
+            --jq '.[] | "\(.databaseId) \(.status) \(.event) \(.createdAt)"'
+
+          # A queued run (manual, or a schedule event that got through) is
+          # already going to update when we exit. Starting another one here
+          # would leave two chains running.
+          others=$(gh run list --workflow update.yml --limit 30 --json databaseId,status \
+            --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID} and (.status == \"queued\" or .status == \"pending\" or .status == \"waiting\" or .status == \"requested\" or .status == \"in_progress\"))] | length")
+          if [ "$others" != "0" ]; then
+            echo "Another run is already queued; it will continue the hourly updates"
+            exit 0
+          fi
+
+          echo "Starting the next run"
+          gh workflow run update.yml --ref "$GITHUB_REF_NAME"

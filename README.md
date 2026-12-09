@@ -100,8 +100,11 @@ In the GitHub repo → **Settings → Secrets and variables → Actions**:
 - **Secrets** tab → `CRON_SECRET` = the same value as in Vercel
 - **Variables** tab → `SITE_URL` = your Vercel URL (no trailing slash)
 
-Then **Actions → Hourly guild update → Run workflow** to fill the database right away.
-After that it runs every hour on its own.
+Then **Actions → Hourly guild update → Run workflow** once. That run fills the database
+and starts the next run itself an hour later, so the hourly updates keep going even when
+GitHub drops the cron trigger (which it often does on a public repository). The cron
+schedule stays in the workflow only as a backstop: if that chain ever stops, the next
+scheduled run that GitHub does deliver starts it again.
 
 `vercel.json` also schedules a daily Vercel Cron as a backup, which works on the free Hobby plan.
 On Vercel Pro you could change its schedule to hourly and skip GitHub Actions.
