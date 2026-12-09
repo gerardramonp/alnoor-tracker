@@ -73,6 +73,8 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
+          # No checkout in this job, so gh cannot discover the repo from .git.
+          GH_REPO: ${{ github.repository }}
         run: |
           set -eu
           if [ ! -f "$RUNNER_TEMP/chain" ] || [ "$(cat "$RUNNER_TEMP/chain")" = "stop" ]; then
@@ -92,7 +94,8 @@ jobs:
           echo "Recent runs:"
           gh run list --workflow update.yml --limit 10 \
             --json databaseId,status,event,createdAt \
-            --jq '.[] | "\(.databaseId) \(.status) \(.event) \(.createdAt)"'
+            --jq '.[] | "\(.databaseId) \(.status) \(.event) \(.createdAt)"' \
+            || echo "Could not list recent runs"
 
           # A queued run (manual, or a schedule event that got through) is
           # already going to update when we exit. Starting another one here
